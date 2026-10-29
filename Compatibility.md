@@ -41,13 +41,3 @@ Image `generic/aosp_cf_x86_64_only_phone/vsoc_x86_64_only:17/CP2A.260605.016/166
 | Floating Mute | 4.0.1 | Android Views (overlay) | none | ✅ Works |  |
 
 Session memory (cgroup) at the end of the run: 954 MiB.
-
-## Budgets
-
-A run fails when a measurement is over its budget by more than the margin (`tests/compat/budgets.toml`). Cold session start is `start` to `sys.boot_completed` with no session running, on a `/data` that has booted before. Warm app start is the median start of the apps that work, in the running session (full runs only). Idle session memory is the session cgroup's memory without page cache, 90 s after a cold start. Session start and idle memory are measured only when the run starts the session itself.
-
-| Measure | Budget | Margin | Fails above | Last measured |
-| --- | --- | --- | --- | --- |
-| cold session start | 2500 ms | 25% | 3125 ms | 2162 ms |
-| warm app start | 200 ms | 25% | 250 ms | 171 ms |
-| idle session memory | 575 MiB | 10% | 633 MiB | 542 MiB |
