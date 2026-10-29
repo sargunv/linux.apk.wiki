@@ -39,5 +39,3 @@ Image `generic/aosp_cf_x86_64_only_phone/vsoc_x86_64_only:17/CP2A.260605.016/166
 | Jellyfin for Android TV | 0.19.10 | Leanback / Compose for TV | x86_64 | ✅ Works |  |
 | Mastodon | 2.13.4 | Android Views | none | ✅ Works |  |
 | Floating Mute | 4.0.1 | Android Views (overlay) | none | ✅ Works |  |
-
-Session memory (cgroup) at the end of the run: 954 MiB.
