@@ -98,46 +98,98 @@ running. The source of shared-host load spikes was not established.
 
 | Single observation; no p50/p95 |                  Linux.apk | Native libpulse-simple on PipeWire |
 | ------------------------------ | -------------------------: | ---------------------------------: |
-| First-sample output estimate   |                   86.76 ms |                          -0.61 ms‡ |
-| Marker round-trip upper bound  | — (silent capture; peak 0) |                           10.06 ms |
-| Raw queued output latency      |                          — |                           14.68 ms |
+| First-sample output estimate   |                   87.27 ms |                          -3.66 ms‡ |
+| Marker round-trip upper bound  | — (silent capture; peak 0) |                            7.00 ms |
+| Raw queued output latency      |                          — |                           14.71 ms |
 
 Method: 48 kHz mono PCM, a 127-sample marker and private PipeWire null sink;
 Android extrapolates an AudioTrack timestamp to its first submitted sample,
 while native estimates from write completion plus queued latency minus a 100 ms
 buffer and detects the marker on the sink monitor.
 
-Load: **9.62 → 8.74**. Android's capture HAL supplied silence, so Android round
-trip is unavailable and the combined measurement is incomplete. ‡ The native
-output estimator's small negative result is an offset/error of that software
-estimate, **not negative physical latency**; it is retained without clipping and
-no output-latency ratio is claimed. Native marker detection succeeded. No DAC,
-microphone or wired-loopback measurement was made.
+Follow-up run on 2026-10-29 PDT with harness
+[`233138ad3c9918da222bfd65c82762b27bcc65c9`](https://github.com/sargunv/linux.apk/commit/233138ad3c9918da222bfd65c82762b27bcc65c9)
+([PR #157](https://github.com/sargunv/linux.apk/pull/157)), reusing the release
+stage above. `mise run bench -- audio` used the **default load gate (16)**,
+without `--noisy`; load **11.14 → 10.79**, no other session brokers at either
+context check and no warnings. A fresh named instance, private desktop/data,
+memory caps and safety selftest were used; the session and desktop were stopped.
+
+Android capture is an **unimplemented product path**, not a monitor-routing
+failure that the harness can repair. The
+[tinyalsa input implementation](https://github.com/sargunv/linux.apk/blob/233138ad3c9918da222bfd65c82762b27bcc65c9/android/vendor/audio/tinyalsa/pcm.c#L394)
+paces reads by the clock and unconditionally zero-fills every buffer;
+[the bridge protocol](https://github.com/sargunv/linux.apk/blob/233138ad3c9918da222bfd65c82762b27bcc65c9/host/bridge/src/audio/proto.rs)
+only opens output streams. There is no Android capture stream to route the
+private sink's monitor into. The rerun again returned `capture_peak=0` and
+`roundtrip_ns=-1`, while native marker detection on that monitor succeeded.
+Implementing host capture requires a new input backend; no product fix was
+attempted. Android round trip remains unavailable and the combined measurement
+is incomplete, even though its load/session checks passed.
+
+‡ The native output estimator's negative result is an offset/error of that
+software estimate, **not negative physical latency**; it is retained without
+clipping and no output-latency ratio is claimed. No DAC, microphone or
+wired-loopback measurement was made. Raw artifacts:
+`out/bench/bench-audio-record-fixed2/`.
 
 ## GPU
 
-| Aggregate result; no p50/p95 | Linux.apk Android            | Native Wayland/GLES | Emulator        |
-| ---------------------------- | ---------------------------- | ------------------: | --------------- |
-| glmark2 score                | — (no score before deadline) |              32,907 | — (boot failed) |
-| build scene, duration 2 s    | —                            |          32,927 FPS | —               |
-| texture scene, duration 2 s  | —                            |          32,890 FPS | —               |
+| Aggregate result; no p50/p95 | Linux.apk Android | Native Wayland/GLES | Emulator        |
+| ---------------------------- | ----------------: | ------------------: | --------------- |
+| glmark2 score                |            23,743 |              35,840 | — (boot failed) |
+| build scene, duration 2 s    |        24,709 FPS |          36,089 FPS | —               |
+| texture scene, duration 2 s  |        22,777 FPS |          35,594 FPS | —               |
 
 Method: upstream glmark2
 [`22c527cb0556f3a1ac4445aaa52cc532760928d5`](https://github.com/glmark2/glmark2/commit/22c527cb0556f3a1ac4445aaa52cc532760928d5),
-`build:duration=2` then `texture:duration=2`, 1280×800; native
-`glmark2-es2-wayland`, GLES 3.2 Mesa 26.2.5 radeonsi/ACO, 32-bit colour/depth,
-no MSAA. This is unpaced scene throughput, not display refresh or an app/game
-score.
+`build:duration=2` then `texture:duration=2`, 1280×800, using the same locally
+built x86_64/API-37 APK and native `glmark2-es2-wayland` as the original record.
+The APK has one SDK-37 declaration, exported activities and C++ exceptions.
+This is unpaced scene throughput, not display refresh or an app/game score.
 
-Clean native-only baseline load: **6.90 → 7.15**. The harness correctly marks
-the combined GPU comparison incomplete because Android has no score. The first
-Android install attempt (**7.19 → 7.58**) failed on duplicate `<uses-sdk>`
-declarations in upstream's wrapper. The scratch APK was repackaged with one
-SDK-37 declaration and exported activities, NDK r30 x86_64/API 37 and C++
-exceptions. It installed, but produced no `files/last_run.log` before the
-bounded deadline; load was **5.28 → 18.11**, also invalidating that attempt. No
-build/reviewer ran alongside either attempt; their sessions were stopped. Their
-native scores were not substituted for the clean baseline above.
+The missing Android score was a **harness launch bug**, fixed in
+[PR #157](https://github.com/sargunv/linux.apk/pull/157), head
+[`233138ad3c9918da222bfd65c82762b27bcc65c9`](https://github.com/sargunv/linux.apk/commit/233138ad3c9918da222bfd65c82762b27bcc65c9).
+The old harness started `Glmark2Activity` on display 0; Linux.apk moved the task
+to its desktop display, triggering upstream's `onPause()`, which sends SIGKILL
+to its own process before EGL initializes. The corrected harness opens the
+launcher through the window manager, waits for its first frame, then starts the
+benchmark with its `args` extra directly on that display. The original native
+`files/last_run.log` path and 180 s deadline work. No GLES/ANGLE/RADV product
+change was needed.
+
+Verified Android renderer:
+`ANGLE (AMD, Vulkan 1.4.354 (AMD Radeon 8060S Graphics (RADV STRIX_HALO) (0x00001586)), radv-26.2.5)`;
+GLES **3.2**, ANGLE **2.1**, git hash
+`8d8796935e4faeaf19e67ac0a5949e71a5252e7f`. Native uses GLES **3.2 Mesa
+26.2.5**, radeonsi/ACO on the same Radeon 8060S. Android selected **RGB565,
+depth 16, stencil 0**; native selected **RGBA8888, depth 32, stencil 0, no
+MSAA**. These different visuals prevent treating the two scores as a controlled
+performance ratio. Upstream prints Android's initial `Surface Size: 100x100`
+before its resize callback; allocator logs confirm the actual benchmark
+`SurfaceView` buffers are **1280×800**, RGB565, and bridge traces show changing
+frames committed and presented in its desktop window.
+
+Follow-up run on 2026-10-29 PDT with the above PR head and unchanged release
+stage: `mise run bench -- gpu`, **default load gate (16)**, no `--noisy`, load
+**11.62 → 10.09**. Both scores were collected, no other session brokers were
+present at either context check, and the harness reports complete, no warnings,
+and valid. A lightweight read-only broker observer also ran; the other agents'
+next brokers appeared after the final context check. This remains a virtual
+KWin software-path observation with different visuals, not an isolated physical
+GPU comparison. No build or reviewer ran alongside collection. The fresh named
+session passed its safety selftest and used private desktop/data and memory
+caps; the session, desktop and observer were stopped. Raw artifacts:
+`out/bench/bench-gpu-record-fixed4/`.
+
+The initial diagnostic (**11.82 → 17.11**) proved the self-kill and renderer by
+manually rescuing the launch; it was excluded. Three automated fixed runs
+(**11.19 → 10.85**, **10.03 → 10.09**, **13.09 → 11.40**) also produced scores
+but were excluded because the harness detected other session brokers after
+collection. No `--noisy` override was used and none of their scores was pooled
+with the table above. The original failed APK/timeout attempts are superseded
+by this reproduction and rerun; their raw traces remain local.
 
 ## CPU and memory
 
